@@ -18,6 +18,23 @@ onMounted(load)
       <div class="scroll"><table><thead><tr><th>Segment</th><th v-for="stage in data.funnel.stages" :key="stage">{{ label(stage) }}</th><th>No confirmation</th></tr></thead><tbody><tr v-for="row in data.funnel.segments[segment]" :key="row.label"><td>{{ row.label }}</td><td v-for="stage in data.funnel.stages" :key="stage">{{ row[stage] }}</td><td>{{ row.checkout_without_confirmation }}</td></tr></tbody></table></div>
       <h3>Mobile-money attempts</h3><p>Network is taken from Relworx responses. Unknown networks are shown explicitly.</p><div class="scroll"><table><thead><tr><th>Network</th><th>Attempts</th><th>Confirmed</th><th>Failed</th></tr></thead><tbody><tr v-for="(row, network) in data.funnel.networks" :key="network"><td>{{ network }}</td><td>{{ row.attempts }}</td><td>{{ row.confirmed }}</td><td>{{ row.failed }}</td></tr></tbody></table></div>
       <h3>Failure categories</h3><p v-if="!data.funnel.failure_categories.length">No categorized failures in this period.</p><p v-for="row in data.funnel.failure_categories" :key="row.failure_category">{{ row.failure_category }}: {{ row.count }}</p>
+      <template v-if="data.weekly">
+        <h3>Weekly access · last 30 days</h3>
+        <p>Views and clicks count unique visitors and start collecting after release. Orders and confirmations count distinct orders. Older orders may have an unknown device.</p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th scope="col">Device</th><th scope="col">Offer views</th><th scope="col">Offer clicks</th><th scope="col">Orders</th><th scope="col">Confirmed payments</th><th scope="col">Order-to-paid rate</th></tr></thead>
+            <tbody>
+              <tr v-for="row in [{ device: 'all', ...data.weekly.totals }, ...data.weekly.by_device]" :key="row.device">
+                <th scope="row">{{ label(row.device) }}</th>
+                <td>{{ row.offer_views }}</td><td>{{ row.offer_clicks }}</td><td>{{ row.orders }}</td><td>{{ row.confirmed_payments }}</td>
+                <td>{{ row.order_to_paid_percent == null ? '—' : row.order_to_paid_percent + '%' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Order-to-paid rate follows orders created during the period. Confirmed payments use the confirmation date.</p>
+      </template>
       <h3>Real-user performance — last 30 days</h3><p>75th percentile, split by device. LCP target &lt; 2,500 ms; INP &lt; 200 ms; CLS &lt; 0.1. New measurements accumulate after release.</p><div v-if="data.web_vitals.length" class="scroll"><table><thead><tr><th>Metric</th><th>Device</th><th>Samples</th><th>p75</th><th>Target</th></tr></thead><tbody><tr v-for="row in data.web_vitals" :key="row.metric + row.device"><td>{{ row.metric }}</td><td>{{ row.device }}</td><td>{{ row.samples }}</td><td :class="{ slow: row.p75 > row.target }">{{ Number(row.p75).toFixed(row.metric === 'CLS' ? 3 : 0) }}</td><td>{{ row.target }}</td></tr></tbody></table></div><p v-else>No real-user performance samples yet.</p>
     </template>
   </section>

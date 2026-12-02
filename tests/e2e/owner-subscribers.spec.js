@@ -63,8 +63,7 @@ test('checkout blocks a second prompt and offers the existing payment status', a
   })
 
   await page.goto('/packages')
-  await page.getByRole('tab', { name: 'Weekly Plan' }).click()
-  await page.getByRole('button', { name: 'Join Weekly Plan' }).click()
+  await page.getByRole('button', { name: 'Get 7-day access' }).click()
   await page.getByRole('button', { name: 'Pay with mobile money' }).click()
 
   await expect(page.getByText('Do not pay twice')).toBeVisible()

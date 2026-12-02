@@ -1,9 +1,8 @@
 <script setup>
-import { computed, inject, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { PhArrowRight, PhCheckCircle, PhClock, PhCrown, PhLightning, PhMoneyWavy, PhReceipt, PhShieldCheck, PhTrendUp, PhTrophy, PhWallet } from '@phosphor-icons/vue'
+import { computed, inject, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
+import { PhArrowRight, PhCalendar, PhCheckCircle, PhClock, PhLightning, PhMoneyWavy, PhReceipt, PhShieldCheck, PhTrendUp, PhTrophy, PhWallet } from '@phosphor-icons/vue'
 import { api } from '../api/client'
-import { trackPackageView } from '../telemetry'
+import { trackPackageView, trackWeeklyOffer } from '../telemetry'
 import HeroWordmark from '../components/HeroWordmark.vue'
 import { useAuthStore } from '../stores/auth'
 
@@ -11,7 +10,9 @@ const freePick = ref(null)
 const freePickSeen = ref(false)
 const packages = ref([])
 const weeklyPlan = ref(null)
-const packageTab = ref('one-off')
+const weeklyOffer = ref(null)
+const weeklyLoading = ref(true)
+const weeklyCheckoutError = ref('')
 const wins = ref([])
 const testimonials = ref([])
 const subscriptions = ref([])
@@ -25,10 +26,13 @@ const route = useRoute()
 const router = useRouter()
 const openDialog = inject('openAppDialog')
 let packageObserver
+let weeklyObserver
+let weeklyOfferSeen = false
 let contentRefreshTimer
 let freePickExpiryTimer
 const viewedPackageIds = new Set()
 const freePickLive = computed(() => Boolean(freePick.value && new Date(freePick.value.closes_at).getTime() > Date.now()))
+const openSlipCount = computed(() => packages.value.filter((plan) => plan.is_open).length)
 const activeSubscription = computed(() => subscriptions.value.find((item) => item.is_paid
   && new Date(item.access_starts_at).getTime() <= Date.now()
   && new Date(item.access_ends_at).getTime() > Date.now()) || null)
@@ -48,7 +52,10 @@ function winDetails(win, index) {
 }
 
 function scrollTo(id) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  const target = document.getElementById(id)
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ behavior, block: 'start' })
 }
 
 async function openWeeklyOffer() {
@@ -122,21 +129,23 @@ async function requestAccess(plan) {
 }
 
 async function requestWeeklyAccess() {
+  if (!weeklyPlan.value || submitting.value === 'weekly') return
+  trackWeeklyOffer('weekly_offer_cta')
+  await auth.initialize()
   if (!auth.isAuthenticated) {
-    openDialog?.('login')
+    openDialog?.('login', { returnToWeekly: true })
     return
   }
+  if (!weeklyPlan.value || submitting.value === 'weekly') return
+  const plan = weeklyPlan.value
   submitting.value = 'weekly'
-  errors.value.subscription = ''
+  weeklyCheckoutError.value = ''
   try {
     const order = await api('/v1/me/subscriptions/', { method: 'POST', body: '{}' })
-    openDialog?.('payment', { plan: weeklyPlan.value, purchase: order, checkoutType: 'subscription' })
+    openDialog?.('payment', { plan: order.plan || plan, purchase: order, checkoutType: 'subscription' })
   } catch (error) {
-    if (error.status === 409 && error.message.includes('still active')) {
-      await loadMembershipState()
-      openDialog?.('account')
-    }
-    else errors.value.subscription = error.message
+    if (error.status === 409 && error.message.includes('still active')) openDialog?.('account')
+    else weeklyCheckoutError.value = error.message
   } finally { submitting.value = null }
 }
 
@@ -155,7 +164,6 @@ async function loadPublicContent(initial = false) {
   const resources = [
     ['freePick', freePick, '/v1/free-pick/'],
     ['packages', packages, '/v1/packages/'],
-    ['weeklyPlan', weeklyPlan, '/v1/weekly-plan/'],
     ['wins', wins, '/v1/recent-wins/'],
     ['testimonials', testimonials, '/v1/testimonials/'],
   ]
@@ -164,10 +172,11 @@ async function loadPublicContent(initial = false) {
   results.forEach((result, index) => {
     const [name, target] = resources[index]
     if (result.status === 'fulfilled') {
+      if (name !== 'freePick' && !Array.isArray(result.value)) {
+        if (initial) errors.value[name] = 'This section returned an unexpected response.'
+        return
+      }
       target.value = result.value
-      errors.value[name] = ''
-    } else if (name === 'weeklyPlan' && result.reason?.status === 404) {
-      target.value = null
       errors.value[name] = ''
     } else if (initial) errors.value[name] = result.reason?.message || 'This section could not be loaded.'
   })
@@ -177,11 +186,32 @@ async function loadPublicContent(initial = false) {
   observePackageCards()
 }
 
-function refreshPublicContent() {
-  if (!document.hidden) {
-    loadPublicContent(false)
-    loadMembershipState()
+let weeklyRequestPending = false
+async function loadWeeklyPlan() {
+  if (weeklyRequestPending) return
+  weeklyRequestPending = true
+  try {
+    const plan = await api('/v1/weekly-plan/')
+    if (typeof plan?.is_active !== 'boolean' || !plan.currency || plan.price == null || !Number.isFinite(Number(plan.price))) {
+      throw new Error('Unexpected Weekly Plan response.')
+    }
+    weeklyPlan.value = plan.is_active ? plan : null
+    errors.value.weeklyPlan = ''
+  } catch (error) {
+    weeklyPlan.value = null
+    errors.value.weeklyPlan = error.status === 404 ? '' : 'Weekly access could not be loaded. Try again shortly.'
+  } finally {
+    weeklyRequestPending = false
+    weeklyLoading.value = false
+    await nextTick()
+    if (!weeklyOfferSeen && weeklyOffer.value && weeklyPlan.value) weeklyObserver?.observe(weeklyOffer.value)
   }
+}
+
+function refreshPublicContent() {
+  if (document.hidden) return
+  loadPublicContent(false)
+  loadWeeklyPlan()
 }
 
 watch(() => auth.isAuthenticated, () => loadMembershipState())
@@ -201,8 +231,14 @@ onMounted(async () => {
       packageObserver.unobserve(entry.target)
     })
   }, { threshold: 0.5 })
-  await Promise.all([auth.initialize(), loadPublicContent(true)])
-  await loadMembershipState()
+  weeklyObserver = new IntersectionObserver((entries) => {
+    if (weeklyOfferSeen || !weeklyPlan.value || !entries.some((entry) => entry.isIntersecting)) return
+    weeklyOfferSeen = true
+    trackWeeklyOffer('weekly_offer_view')
+    weeklyObserver.disconnect()
+  }, { threshold: 0.5 })
+  loadPublicContent(true)
+  loadWeeklyPlan()
   contentRefreshTimer = window.setInterval(refreshPublicContent, 30_000)
   document.addEventListener('visibilitychange', refreshPublicContent)
 })
@@ -212,6 +248,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(freePickExpiryTimer)
   document.removeEventListener('visibilitychange', refreshPublicContent)
   packageObserver?.disconnect()
+  weeklyObserver?.disconnect()
 })
 </script>
 
@@ -241,7 +278,7 @@ onBeforeUnmount(() => {
           <p class="mt-3 max-w-2xl text-pretty text-base font-medium leading-7 text-white/65 sm:text-lg">You either win with us or see us winning</p>
 
           <div class="mt-7 flex w-full max-w-md flex-col gap-3 sm:w-auto sm:max-w-none sm:flex-row">
-            <button type="button" class="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-6 font-extrabold text-[var(--app-accent-ink)] transition hover:-translate-y-0.5 hover:bg-[var(--app-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] active:scale-[.98]" @click="scrollTo('packages')">View earning packages <PhArrowRight :size="18" /></button>
+            <button type="button" class="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-6 font-extrabold text-[var(--app-accent-ink)] transition hover:-translate-y-0.5 hover:bg-[var(--app-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] active:scale-[.98]" @click="scrollTo('packages')">View access options <PhArrowRight :size="18" /></button>
             <button type="button" :class="['free-pick-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--app-accent)]/65 bg-black/20 px-6 font-extrabold text-white transition hover:-translate-y-0.5 hover:bg-[var(--app-accent)]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] active:scale-[.98]', { live: freePickLive, 'free-pick-attention': freePickLive && !freePickSeen }]" @click="revealFreePick">Reveal the free pick <span v-if="freePickLive" class="free-pick-live-label">Live</span><PhLightning :size="18" /></button>
           </div>
 
@@ -263,41 +300,48 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section v-if="weeklyPlan" class="border-y border-white/10 bg-[#0d120e] text-[#f2f4ea]" aria-labelledby="weekly-membership-title">
-      <div class="mx-auto grid max-w-7xl gap-6 px-4 py-9 sm:px-6 md:grid-cols-[auto_1fr_auto] md:items-center lg:px-8">
-        <span class="grid size-14 place-items-center rounded-2xl bg-[var(--app-accent)] text-[var(--app-accent-ink)]"><PhCrown :size="29" weight="duotone" /></span>
-        <div>
-          <p class="text-xs font-bold uppercase tracking-[.16em] text-[var(--app-accent)]">Weekly membership</p>
-          <h2 id="weekly-membership-title" class="mt-2 text-2xl font-black tracking-[-.04em] sm:text-3xl">{{ activeSubscription ? 'Your Weekly Plan is active.' : 'Stay covered for the full week.' }}</h2>
-          <p class="mt-2 max-w-2xl text-sm leading-6 text-white/55 sm:text-base">{{ activeSubscription ? 'Your current weekly picks and every new upload are ready in your account.' : 'Unlock current weekly packages and every new upload for seven days with one membership.' }}</p>
-        </div>
-        <div class="md:text-right">
-          <p v-if="!activeSubscription" class="mb-2 text-sm font-bold text-white/45">{{ weeklyPlan.currency }} {{ money(weeklyPlan.price) }} / 7 days</p>
-          <button type="button" class="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-6 font-extrabold text-[var(--app-accent-ink)] transition hover:bg-[var(--app-accent-hover)] active:scale-[.98] disabled:cursor-wait disabled:opacity-55 md:w-auto" :disabled="auth.isAuthenticated && membershipLoading" @click="handleMembershipAction">
-            {{ auth.isAuthenticated && membershipLoading ? 'Checking membership...' : activeSubscription ? 'View weekly picks' : 'View Weekly Plan' }} <PhArrowRight :size="18" />
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <section id="packages" class="package-stage relative isolate scroll-mt-16 border-y border-white/10 bg-[#090b09] text-[#f2f4ea]">
+    <section id="packages" tabindex="-1" aria-labelledby="access-title" class="package-stage relative isolate scroll-mt-16 border-y border-white/10 bg-[#090b09] text-[#f2f4ea]">
       <div class="mx-auto max-w-7xl px-4 pb-20 pt-16 sm:px-6 lg:px-8">
-        <div class="flex items-end justify-between gap-5">
-          <div><p class="text-xs font-bold uppercase tracking-[.2em] text-[var(--app-accent)]">Active packages</p><h2 class="mt-3 text-balance text-4xl font-black tracking-[-.055em] sm:text-5xl">Choose your earning package.</h2></div>
-          <span class="hidden text-sm font-semibold text-white/40 sm:block">{{ packages.length }} available</span>
-        </div>
+        <h2 id="access-title" class="text-balance text-4xl font-black tracking-[-.055em] sm:text-5xl">Choose your access.</h2>
 
         <p v-if="notice" class="mt-7 rounded-2xl border border-[var(--app-accent)]/30 bg-[var(--app-accent)]/10 p-4 text-sm text-white">{{ notice }}</p>
-        <p v-if="errors.subscription" class="mt-7 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-200">{{ errors.subscription }}</p>
-
-        <div class="mt-7 inline-flex rounded-xl border border-white/12 bg-white/5 p-1" role="tablist" aria-label="Package offers">
-          <button type="button" role="tab" :aria-selected="packageTab === 'one-off'" :class="['rounded-lg px-4 py-2.5 text-sm font-bold transition', packageTab === 'one-off' ? 'bg-[var(--app-accent)] text-[var(--app-accent-ink)]' : 'text-white/50']" @click="packageTab='one-off'">One-off Packages</button>
-          <button type="button" role="tab" :aria-selected="packageTab === 'weekly'" :class="['rounded-lg px-4 py-2.5 text-sm font-bold transition', packageTab === 'weekly' ? 'bg-[var(--app-accent)] text-[var(--app-accent-ink)]' : 'text-white/50']" @click="packageTab='weekly'">Weekly Plan</button>
+        <div class="mt-7 grid gap-4 md:grid-cols-2">
+          <article id="weekly-access" ref="weeklyOffer" class="offer-card" aria-labelledby="weekly-title" :aria-busy="weeklyLoading">
+            <PhCalendar :size="24" weight="duotone" class="text-[var(--app-accent)]" />
+            <h3 id="weekly-title" class="offer-title">Weekly Access</h3>
+            <p class="mt-2 text-sm leading-6 text-white/70">All weekly uploads for 7 days. One-time payment with no automatic renewal.</p>
+            <div class="mt-auto pt-5">
+              <p v-if="weeklyLoading" class="text-sm text-white/65" role="status">Checking weekly availability…</p>
+              <p v-else-if="errors.weeklyPlan" class="text-sm text-red-200" role="status">{{ errors.weeklyPlan }}</p>
+              <p v-else-if="!weeklyPlan" class="text-sm text-white/65">Weekly access is currently closed.</p>
+              <template v-else>
+                <p class="numbers text-2xl font-black">{{ weeklyPlan.currency }} {{ money(weeklyPlan.price) }} <span class="text-xs font-semibold text-white/65">for 7 days</span></p>
+                <button type="button" class="offer-action" :disabled="!auth.ready || submitting === 'weekly'" @click="requestWeeklyAccess">{{ submitting === 'weekly' ? 'Processing…' : 'Get 7-day access' }} <PhArrowRight :size="17" /></button>
+              </template>
+              <p v-if="weeklyCheckoutError" class="mt-3 text-sm text-red-200" role="alert">{{ weeklyCheckoutError }}</p>
+            </div>
+          </article>
+          <article class="offer-card" aria-labelledby="one-off-title">
+            <PhReceipt :size="24" weight="duotone" class="text-[var(--app-accent)]" />
+            <h3 id="one-off-title" class="offer-title">One-off Slips</h3>
+            <p class="mt-2 text-sm leading-6 text-white/70">Buy one slip at a time. Each slip has its own price and closing time.</p>
+            <div class="mt-auto pt-5">
+              <p class="numbers text-2xl font-black">{{ loading ? 'Checking availability…' : errors.packages ? 'Availability unknown' : `${openSlipCount} ${openSlipCount === 1 ? 'slip' : 'slips'} available` }}</p>
+              <a href="#one-off-slips" class="offer-action" @click.prevent="scrollTo('one-off-slips')">View today’s slips <PhArrowRight :size="17" /></a>
+            </div>
+          </article>
         </div>
+        <aside v-if="weeklyPlan" class="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-2 border-b border-white/10 px-1 pb-4 text-sm leading-6 text-white/70" aria-label="Weekly access details">
+          <p class="flex-1 basis-64">Access starts when your mobile-money payment is confirmed and ends exactly 7 days later. New weekly uploads appear in your account while access is active.</p>
+          <a href="#results" class="font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">See recent results</a>
+        </aside>
 
-        <div v-if="errors.packages" class="mt-9 break-words rounded-2xl border border-red-400/30 bg-red-500/10 p-5 text-red-200">Packages are temporarily unavailable. {{ errors.packages }}</div>
-        <div v-if="loading" class="mobile-card-rail mt-9 flex gap-4 overflow-x-auto pb-3 md:grid md:grid-cols-2 md:overflow-visible md:pb-0 xl:grid-cols-3"><div v-for="n in 3" :key="n" class="h-[28rem] w-[min(84vw,22rem)] shrink-0 snap-start animate-pulse bg-white/5 md:w-auto"></div></div>
-        <div v-else-if="packageTab === 'one-off' && packages.length" class="mobile-card-rail mt-9 flex gap-4 overflow-x-auto pb-3 md:grid md:grid-cols-2 md:overflow-visible md:pb-0 xl:grid-cols-3">
+        <section id="one-off-slips" tabindex="-1" class="mt-10" aria-labelledby="slip-catalogue-title">
+        <h3 id="slip-catalogue-title" class="text-2xl font-extrabold tracking-tight">Today’s slips</h3>
+        <p v-if="errors.subscription" class="mt-4 text-sm text-red-200" role="alert">{{ errors.subscription }}</p>
+        <div v-if="errors.packages" class="mt-5 break-words rounded-2xl border border-red-400/30 bg-red-500/10 p-5 text-red-200">Packages are temporarily unavailable. {{ errors.packages }}</div>
+        <div v-else-if="loading" class="mobile-card-rail mt-5 flex gap-4 overflow-x-auto pb-3 md:grid md:grid-cols-2 md:overflow-visible md:pb-0 xl:grid-cols-3"><div v-for="n in 3" :key="n" class="h-[28rem] w-[min(84vw,22rem)] shrink-0 snap-start animate-pulse bg-white/5 md:w-auto"></div></div>
+        <div v-else-if="packages.length" class="mobile-card-rail mt-5 flex gap-4 overflow-x-auto pb-3 md:grid md:grid-cols-2 md:overflow-visible md:pb-0 xl:grid-cols-3">
           <article v-for="plan in packages" :key="plan.id" :data-package-id="plan.id" class="group flex min-h-[28rem] w-[min(84vw,22rem)] shrink-0 snap-start flex-col overflow-hidden border border-white/12 bg-[#101310] transition duration-300 hover:-translate-y-1 hover:border-[var(--app-accent)]/55 md:w-auto">
             <div class="relative h-48 overflow-hidden bg-[#171d18]">
               <img v-if="plan.image_url" :src="plan.image_url" :alt="`${plan.name} package`" loading="lazy" decoding="async" width="640" height="400" class="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
@@ -314,16 +358,12 @@ onBeforeUnmount(() => {
             </div>
           </article>
         </div>
-        <div v-else-if="packageTab === 'one-off'" class="mt-9 grid min-h-48 place-items-center border border-dashed border-white/15 px-6 text-center text-white/45">No active packages.</div>
-        <article v-else class="mt-9 grid gap-8 overflow-hidden border border-white/12 bg-[#101310] p-7 sm:p-10 md:grid-cols-[1fr_auto] md:items-end">
-          <div><span class="text-xs font-black uppercase tracking-[.16em] text-[var(--app-accent)]">Seven-day access</span><h3 class="mt-3 text-4xl font-black tracking-[-.055em]">{{ weeklyPlan?.name || 'Weekly Plan' }}</h3><p class="mt-4 max-w-xl leading-7 text-white/55">{{ weeklyPlan?.description || 'The Weekly Plan is currently being prepared.' }}</p><ul class="mt-6 grid gap-3 text-sm text-white/75"><li>Current weekly packages unlock when payment is confirmed.</li><li>New weekly uploads appear automatically in your account.</li><li>Access ends exactly seven days after confirmation.</li></ul></div>
-          <div v-if="weeklyPlan" class="min-w-48 border-t border-white/10 pt-6 md:border-l md:border-t-0 md:pl-8 md:pt-0"><small class="font-bold text-white/40">{{ weeklyPlan.currency }} / 7 days</small><strong class="mt-1 block text-4xl font-black tracking-[-.06em]">{{ money(weeklyPlan.price) }}</strong><button type="button" class="mt-6 flex min-h-12 w-full items-center justify-center gap-2 bg-[var(--app-accent)] px-5 font-extrabold text-[var(--app-accent-ink)] disabled:cursor-wait disabled:opacity-55" :disabled="submitting === 'weekly' || (auth.isAuthenticated && membershipLoading)" @click="handleWeeklyPlanAction">{{ submitting === 'weekly' ? 'Processing…' : auth.isAuthenticated && membershipLoading ? 'Checking membership...' : activeSubscription ? 'View weekly picks' : 'Join Weekly Plan' }} <PhArrowRight :size="17" /></button></div>
-          <p v-else class="text-sm font-semibold text-white/45">Not available right now.</p>
-        </article>
+        <div v-else class="mt-5 grid min-h-32 place-items-center border border-dashed border-white/15 px-6 text-center text-white/65">No one-off slips are available right now.</div>
+        </section>
       </div>
     </section>
 
-    <section id="results" class="scroll-mt-16 border-y border-[var(--app-line)] bg-[#0a0e0b]">
+    <section id="results" tabindex="-1" class="scroll-mt-16 border-y border-[var(--app-line)] bg-[#0a0e0b]">
       <div class="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-24 lg:px-8">
         <div class="mb-10 grid gap-6 border-b border-white/10 pb-8 md:grid-cols-[1fr_auto] md:items-end"><div><p class="flex items-center gap-2 text-xs font-bold uppercase tracking-[.18em] text-[var(--app-accent)]"><PhCheckCircle :size="16" weight="fill" /> Settled proof</p><h2 class="mt-3 text-balance text-4xl font-extrabold tracking-[-.055em] sm:text-6xl">Recent wins, clearly documented.</h2><p class="mt-4 max-w-2xl text-pretty leading-7 text-white/50">A public record of recently settled tickets from the BK desk. Open shared tickets where available.</p></div><div class="flex items-baseline gap-2 md:block md:text-right"><strong class="numbers text-4xl font-black text-white">{{ wins.length }}</strong><span class="text-xs font-bold uppercase tracking-[.14em] text-white/35 md:block">published results</span></div></div>
         <div v-if="errors.wins" class="break-words border border-red-400/30 bg-red-500/10 p-5 text-red-200">Recent wins are unavailable. {{ errors.wins }}</div>
@@ -351,6 +391,24 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+@reference "../tailwind.css";
+
+.offer-card {
+  @apply flex min-w-0 flex-col rounded-2xl border border-white/15 bg-[#101310] p-5 sm:p-7;
+}
+
+.offer-title {
+  @apply mt-3 text-3xl font-black tracking-tight;
+}
+
+.offer-action {
+  @apply mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-4 text-center font-extrabold text-[var(--app-accent-ink)] hover:bg-[var(--app-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] disabled:cursor-wait disabled:opacity-65;
+}
+
+#packages, #weekly-access, #one-off-slips, #results {
+  scroll-margin-top: calc(4.5rem + env(safe-area-inset-top));
+}
+
 .hero-lights {
   background:
     radial-gradient(circle at 6% 38%, rgb(242 244 234 / 0.16), transparent 11%),
