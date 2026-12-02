@@ -15,11 +15,15 @@ const weeklyLoading = ref(true)
 const weeklyCheckoutError = ref('')
 const wins = ref([])
 const testimonials = ref([])
+const subscriptions = ref([])
+const membershipLoading = ref(false)
 const loading = ref(true)
 const errors = ref({})
 const notice = ref('')
 const submitting = ref(null)
 const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
 const openDialog = inject('openAppDialog')
 let packageObserver
 let weeklyObserver
@@ -29,6 +33,9 @@ let freePickExpiryTimer
 const viewedPackageIds = new Set()
 const freePickLive = computed(() => Boolean(freePick.value && new Date(freePick.value.closes_at).getTime() > Date.now()))
 const openSlipCount = computed(() => packages.value.filter((plan) => plan.is_open).length)
+const activeSubscription = computed(() => subscriptions.value.find((item) => item.is_paid
+  && new Date(item.access_starts_at).getTime() <= Date.now()
+  && new Date(item.access_ends_at).getTime() > Date.now()) || null)
 const money = (value) => new Intl.NumberFormat('en-UG').format(value)
 const formatStart = (value) => value
   ? new Intl.DateTimeFormat('en-UG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -49,6 +56,36 @@ function scrollTo(id) {
   const target = document.getElementById(id)
   target?.focus({ preventScroll: true })
   target?.scrollIntoView({ behavior, block: 'start' })
+}
+
+async function openWeeklyOffer() {
+  packageTab.value = 'weekly'
+  if (route.query.offer !== 'weekly' || route.hash !== '#packages') {
+    await router.push({ path: '/', query: { ...route.query, offer: 'weekly' }, hash: '#packages' })
+  }
+  await nextTick()
+  scrollTo('packages')
+}
+
+function handleMembershipAction() {
+  if (activeSubscription.value) openDialog?.('account')
+  else openWeeklyOffer()
+}
+
+async function loadMembershipState() {
+  if (!auth.isAuthenticated) {
+    subscriptions.value = []
+    membershipLoading.value = false
+    return
+  }
+  membershipLoading.value = true
+  try {
+    subscriptions.value = await api('/v1/me/subscriptions/')
+  } catch {
+    subscriptions.value = []
+  } finally {
+    membershipLoading.value = false
+  }
 }
 
 function scheduleFreePickExpiry() {
@@ -112,6 +149,11 @@ async function requestWeeklyAccess() {
   } finally { submitting.value = null }
 }
 
+function handleWeeklyPlanAction() {
+  if (activeSubscription.value) openDialog?.('account')
+  else requestWeeklyAccess()
+}
+
 function observePackageCards() {
   document.querySelectorAll('[data-package-id]').forEach((element) => {
     if (!viewedPackageIds.has(Number(element.dataset.packageId))) packageObserver?.observe(element)
@@ -171,6 +213,14 @@ function refreshPublicContent() {
   loadPublicContent(false)
   loadWeeklyPlan()
 }
+
+watch(() => auth.isAuthenticated, () => loadMembershipState())
+
+watch(() => route.query.offer, async (offer) => {
+  if (offer !== 'weekly') return
+  packageTab.value = 'weekly'
+  await nextTick()
+}, { immediate: true })
 
 onMounted(async () => {
   packageObserver = new IntersectionObserver((entries) => {

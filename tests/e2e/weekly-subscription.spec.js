@@ -56,11 +56,39 @@ const payment = (paid = false) => ({
   product_name: 'Weekly Plan',
   checkout_type: 'subscription',
   status: paid ? 'paid' : 'pending',
+  checkout_expires_at: new Date(Date.now() + 120_000).toISOString(),
   payer_msisdn: '+256702000001',
   receipt_url: paid ? '/api/v1/me/payments/55/receipt/' : '',
 })
 
+const oneOffPlan = {
+  id: 12,
+  name: 'Daily Edge',
+  slug: 'daily-edge',
+  package_type: 'Accumulator',
+  price: '10000',
+  currency: 'UGX',
+  win_probability: 78,
+  closes_at: '2030-11-23T18:00:00+03:00',
+  image_url: '',
+  is_open: true,
+}
+
+const oneOffPurchase = {
+  id: 72,
+  user: member,
+  package: oneOffPlan,
+  price_snapshot: '10000',
+  currency_snapshot: 'UGX',
+  initiated_at: '2026-11-22T10:00:00+03:00',
+  paid_at: null,
+  is_paid: false,
+  status: 'pending',
+  latest_payment: null,
+}
+
 test('weekly checkout unlocks the subscriber feed', async ({ page }) => {
+  let subscriptionActive = false
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -71,9 +99,12 @@ test('weekly checkout unlocks the subscriber feed', async ({ page }) => {
     if (path === '/api/v1/packages/') return json([])
     if (path === '/api/v1/weekly-plan/') return json(plan)
     if (path === '/api/v1/me/subscriptions/' && request.method() === 'POST') return json(pendingOrder, 201)
-    if (path === '/api/v1/me/subscriptions/' && request.method() === 'GET') return json([paidOrder])
+    if (path === '/api/v1/me/subscriptions/' && request.method() === 'GET') return json(subscriptionActive ? [paidOrder] : [])
     if (path === '/api/v1/me/subscriptions/44/payment-attempts/') return json(payment(false), 202)
-    if (path === '/api/v1/me/payments/55/refresh/') return json(payment(true))
+    if (path === '/api/v1/me/payments/55/refresh/') {
+      subscriptionActive = true
+      return json(payment(true))
+    }
     if (path === '/api/v1/me/subscriptions/44/') return json(paidOrder)
     if (path === '/api/v1/me/purchases/') return json([])
     if (path === '/api/v1/me/preferences/') return json({ preferences: {}, notices: [] })
@@ -98,7 +129,7 @@ test('weekly checkout unlocks the subscriber feed', async ({ page }) => {
   await expect(page.getByText('Payment confirmed')).toBeVisible({ timeout: 7000 })
   await page.getByRole('button', { name: 'View weekly packages' }).click()
 
-  await expect(page.getByText('Weekly Plan active')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Member access' }).getByText('Weekly Plan active', { exact: true })).toBeVisible()
   await expect(page.getByText('Saturday Accumulator')).toBeVisible()
   await expect(page.getByText('BK-WEEK-91')).toBeVisible()
   await expect(page.getByText('Renewal opens after expiry.')).toBeVisible()
