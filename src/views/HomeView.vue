@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
-import { PhArrowRight, PhCalendar, PhCheckCircle, PhClock, PhLightning, PhMoneyWavy, PhReceipt, PhShieldCheck, PhTrendUp, PhTrophy, PhWallet } from '@phosphor-icons/vue'
+import { PhArrowRight, PhCalendar, PhCheckCircle, PhClock, PhHandPointing, PhLightning, PhMoneyWavy, PhReceipt, PhShieldCheck, PhTrendUp, PhTrophy, PhWallet } from '@phosphor-icons/vue'
 import { api } from '../api/client'
 import { trackPackageView, trackWeeklyOffer } from '../telemetry'
 import HeroWordmark from '../components/HeroWordmark.vue'
@@ -29,6 +29,14 @@ let freePickExpiryTimer
 const viewedPackageIds = new Set()
 const freePickLive = computed(() => Boolean(freePick.value && new Date(freePick.value.closes_at).getTime() > Date.now()))
 const openSlipCount = computed(() => packages.value.filter((plan) => plan.is_open).length)
+const slipCountLabel = computed(() => {
+  if (loading.value) return 'Checking availability…'
+  if (errors.value.packages) return 'Availability unknown'
+  const count = packages.value.length
+  if (!count) return 'No slips listed'
+  const status = openSlipCount.value === count ? 'available' : 'listed'
+  return `${count} ${count === 1 ? 'slip' : 'slips'} ${status}`
+})
 const money = (value) => new Intl.NumberFormat('en-UG').format(value)
 const formatStart = (value) => value
   ? new Intl.DateTimeFormat('en-UG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -260,6 +268,10 @@ onBeforeUnmount(() => {
             <PhCalendar :size="24" weight="duotone" class="text-[var(--app-accent)]" />
             <h3 id="weekly-title" class="offer-title">Weekly Access</h3>
             <p class="mt-2 text-sm leading-6 text-white/70">All weekly uploads for 7 days. One-time payment with no automatic renewal.</p>
+            <div v-if="weeklyPlan" class="mt-4 border-t border-white/10 pt-4 text-sm leading-6 text-white/70">
+              <p>Access starts when your mobile-money payment is confirmed and ends exactly 7 days later. New weekly uploads appear in your account while access is active.</p>
+              <a href="#results" class="mt-2 inline-block font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">See recent results</a>
+            </div>
             <div class="mt-auto pt-5">
               <p v-if="weeklyLoading" class="text-sm text-white/65" role="status">Checking weekly availability…</p>
               <p v-else-if="errors.weeklyPlan" class="text-sm text-red-200" role="status">{{ errors.weeklyPlan }}</p>
@@ -276,16 +288,19 @@ onBeforeUnmount(() => {
             <h3 id="one-off-title" class="offer-title">One-off Slips</h3>
             <p class="mt-2 text-sm leading-6 text-white/70">Buy one slip at a time. Each slip has its own price and closing time.</p>
             <div class="mt-auto pt-5">
-              <p class="numbers text-2xl font-black">{{ loading ? 'Checking availability…' : errors.packages ? 'Availability unknown' : `${openSlipCount} ${openSlipCount === 1 ? 'slip' : 'slips'} available` }}</p>
-              <a href="#one-off-slips" class="offer-action" @click.prevent="scrollTo('one-off-slips')">View today’s slips <PhArrowRight :size="17" /></a>
+              <p class="numbers text-2xl font-black">
+                {{ slipCountLabel }}
+                <span v-if="!loading && !errors.packages && openSlipCount < packages.length" class="text-xs font-semibold text-white/65">
+                  {{ openSlipCount || 'None' }} open for purchase
+                </span>
+              </p>
+              <a href="#one-off-slips" class="offer-action" @click.prevent="scrollTo('one-off-slips')">
+                Check them out below
+                <span class="slips-down-icon" aria-hidden="true"><PhHandPointing :size="20" weight="bold" /></span>
+              </a>
             </div>
           </article>
         </div>
-        <aside v-if="weeklyPlan" class="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-2 border-b border-white/10 px-1 pb-4 text-sm leading-6 text-white/70" aria-label="Weekly access details">
-          <p class="flex-1 basis-64">Access starts when your mobile-money payment is confirmed and ends exactly 7 days later. New weekly uploads appear in your account while access is active.</p>
-          <a href="#results" class="font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">See recent results</a>
-        </aside>
-
         <section id="one-off-slips" tabindex="-1" class="mt-10" aria-labelledby="slip-catalogue-title">
         <h3 id="slip-catalogue-title" class="text-2xl font-extrabold tracking-tight">Today’s slips</h3>
         <p v-if="errors.subscription" class="mt-4 text-sm text-red-200" role="alert">{{ errors.subscription }}</p>
@@ -353,6 +368,12 @@ onBeforeUnmount(() => {
 
 .offer-action {
   @apply mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-4 text-center font-extrabold text-[var(--app-accent-ink)] hover:bg-[var(--app-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] disabled:cursor-wait disabled:opacity-65;
+}
+
+.slips-down-icon {
+  display: inline-flex;
+  flex: none;
+  transform: rotate(180deg);
 }
 
 #packages, #weekly-access, #one-off-slips, #results {

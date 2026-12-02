@@ -72,6 +72,7 @@ test('guest authentication resumes checkout and verified payment reveals the pac
   })
 
   await page.goto('/')
+  await expect(page.getByRole('article', { name: 'One-off Slips' })).toContainText('1 slip available')
   await page.getByRole('button', { name: 'Buy slip' }).click()
 
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()

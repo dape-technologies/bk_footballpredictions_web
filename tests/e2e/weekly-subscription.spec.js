@@ -166,6 +166,8 @@ test('mobile Weekly link shows both offers and returns a guest to Weekly after s
   await expect(weekly.getByText('UGX 12,000 for 7 days')).toBeInViewport()
   await expect(weekly).not.toContainText(/12,360|mobile-money fee/)
   await expect(weekly.getByText(/no automatic renewal/)).toBeVisible()
+  await expect(weekly.getByText(/Access starts when your mobile-money payment is confirmed/)).toBeVisible()
+  await expect(oneOff).not.toContainText('Access starts when')
   await expect(oneOff.getByRole('heading')).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await expect.poll(() => events.filter((kind) => kind === 'weekly_offer_view').length).toBe(1)
@@ -199,6 +201,30 @@ for (const [status, message] of [
     await page.goto('/packages')
     await expect(page.getByText(message, { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Get 7-day access' })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'View today’s slips' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Check them out below' })).toBeVisible()
   })
 }
+
+test('a closed slip is included in the listing count without enabling purchase', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/packages/')) {
+      return route.fulfill({ json: [{ ...oneOffPlan, is_open: false, closes_at: '2020-01-01T00:00:00Z' }] })
+    }
+    if (path.endsWith('/weekly-plan/')) return route.fulfill({ json: plan })
+    if (path.endsWith('/auth/me/')) return route.fulfill({ status: 401, json: {} })
+    return route.fulfill({ json: [] })
+  })
+
+  await page.goto('/packages')
+  const card = page.getByRole('article', { name: 'One-off Slips' })
+  await expect(card).toContainText('1 slip listed')
+  await expect(card).toContainText('None open for purchase')
+  const slipsLink = card.getByRole('link', { name: 'Check them out below' })
+  await expect(slipsLink.locator('.slips-down-icon')).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)')
+  await slipsLink.click()
+  const catalogue = page.getByRole('region', { name: 'Today’s slips' })
+  await expect(catalogue).toBeFocused()
+  await expect(catalogue.getByRole('heading', { name: oneOffPlan.name })).toBeVisible()
+  await expect(catalogue.getByRole('button', { name: 'Unavailable' })).toBeDisabled()
+})
