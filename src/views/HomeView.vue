@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
-import { PhArrowRight, PhCalendar, PhCheckCircle, PhClock, PhLightning, PhMoneyWavy, PhReceipt, PhShieldCheck, PhTrendUp, PhTrophy, PhWallet } from '@phosphor-icons/vue'
+import { PhArrowRight, PhCalendar, PhCheckCircle, PhClock, PhHandPointing, PhLightning, PhMoneyWavy, PhReceipt, PhShieldCheck, PhTrendUp, PhTrophy, PhWallet } from '@phosphor-icons/vue'
 import { api } from '../api/client'
 import { trackPackageView, trackWeeklyOffer } from '../telemetry'
 import HeroWordmark from '../components/HeroWordmark.vue'
@@ -29,6 +29,14 @@ let freePickExpiryTimer
 const viewedPackageIds = new Set()
 const freePickLive = computed(() => Boolean(freePick.value && new Date(freePick.value.closes_at).getTime() > Date.now()))
 const openSlipCount = computed(() => packages.value.filter((plan) => plan.is_open).length)
+const slipCountLabel = computed(() => {
+  if (loading.value) return 'Checking availability…'
+  if (errors.value.packages) return 'Availability unknown'
+  const count = packages.value.length
+  if (!count) return 'No slips listed'
+  const status = openSlipCount.value === count ? 'available' : 'listed'
+  return `${count} ${count === 1 ? 'slip' : 'slips'} ${status}`
+})
 const money = (value) => new Intl.NumberFormat('en-UG').format(value)
 const formatStart = (value) => value
   ? new Intl.DateTimeFormat('en-UG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -276,8 +284,15 @@ onBeforeUnmount(() => {
             <h3 id="one-off-title" class="offer-title">One-off Slips</h3>
             <p class="mt-2 text-sm leading-6 text-white/70">Buy one slip at a time. Each slip has its own price and closing time.</p>
             <div class="mt-auto pt-5">
-              <p class="numbers text-2xl font-black">{{ loading ? 'Checking availability…' : errors.packages ? 'Availability unknown' : `${openSlipCount} ${openSlipCount === 1 ? 'slip' : 'slips'} available` }}</p>
-              <a href="#one-off-slips" class="offer-action" @click.prevent="scrollTo('one-off-slips')">View today’s slips <PhArrowRight :size="17" /></a>
+              <p class="numbers text-2xl font-black">
+                {{ slipCountLabel }}
+                <span v-if="!loading && !errors.packages && openSlipCount < packages.length" class="text-xs font-semibold text-white/65">
+                  {{ openSlipCount || 'None' }} open for purchase
+                </span>
+              </p>
+              <a href="#one-off-slips" class="offer-action" @click.prevent="scrollTo('one-off-slips')">
+                Check them out below <PhHandPointing :size="20" weight="bold" class="shrink-0 rotate-180" aria-hidden="true" />
+              </a>
             </div>
           </article>
         </div>

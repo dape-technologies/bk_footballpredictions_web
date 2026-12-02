@@ -199,6 +199,28 @@ for (const [status, message] of [
     await page.goto('/packages')
     await expect(page.getByText(message, { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Get 7-day access' })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'View today’s slips' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Check them out below' })).toBeVisible()
   })
 }
+
+test('a closed slip is included in the listing count without enabling purchase', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/packages/')) {
+      return route.fulfill({ json: [{ ...oneOffPlan, is_open: false, closes_at: '2020-01-01T00:00:00Z' }] })
+    }
+    if (path.endsWith('/weekly-plan/')) return route.fulfill({ json: plan })
+    if (path.endsWith('/auth/me/')) return route.fulfill({ status: 401, json: {} })
+    return route.fulfill({ json: [] })
+  })
+
+  await page.goto('/packages')
+  const card = page.getByRole('article', { name: 'One-off Slips' })
+  await expect(card).toContainText('1 slip listed')
+  await expect(card).toContainText('None open for purchase')
+  await card.getByRole('link', { name: 'Check them out below' }).click()
+  const catalogue = page.getByRole('region', { name: 'Today’s slips' })
+  await expect(catalogue).toBeFocused()
+  await expect(catalogue.getByRole('heading', { name: oneOffPlan.name })).toBeVisible()
+  await expect(catalogue.getByRole('button', { name: 'Unavailable' })).toBeDisabled()
+})
