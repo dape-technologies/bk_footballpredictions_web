@@ -166,6 +166,8 @@ test('mobile Weekly link shows both offers and returns a guest to Weekly after s
   await expect(weekly.getByText('UGX 12,000 for 7 days')).toBeInViewport()
   await expect(weekly).not.toContainText(/12,360|mobile-money fee/)
   await expect(weekly.getByText(/no automatic renewal/)).toBeVisible()
+  await expect(weekly.getByText(/Access starts when your mobile-money payment is confirmed/)).toBeVisible()
+  await expect(oneOff).not.toContainText('Access starts when')
   await expect(oneOff.getByRole('heading')).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await expect.poll(() => events.filter((kind) => kind === 'weekly_offer_view').length).toBe(1)

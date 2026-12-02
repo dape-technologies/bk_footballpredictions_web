@@ -268,6 +268,10 @@ onBeforeUnmount(() => {
             <PhCalendar :size="24" weight="duotone" class="text-[var(--app-accent)]" />
             <h3 id="weekly-title" class="offer-title">Weekly Access</h3>
             <p class="mt-2 text-sm leading-6 text-white/70">All weekly uploads for 7 days. One-time payment with no automatic renewal.</p>
+            <div v-if="weeklyPlan" class="mt-4 border-t border-white/10 pt-4 text-sm leading-6 text-white/70">
+              <p>Access starts when your mobile-money payment is confirmed and ends exactly 7 days later. New weekly uploads appear in your account while access is active.</p>
+              <a href="#results" class="mt-2 inline-block font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">See recent results</a>
+            </div>
             <div class="mt-auto pt-5">
               <p v-if="weeklyLoading" class="text-sm text-white/65" role="status">Checking weekly availability…</p>
               <p v-else-if="errors.weeklyPlan" class="text-sm text-red-200" role="status">{{ errors.weeklyPlan }}</p>
@@ -297,11 +301,6 @@ onBeforeUnmount(() => {
             </div>
           </article>
         </div>
-        <aside v-if="weeklyPlan" class="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-2 border-b border-white/10 px-1 pb-4 text-sm leading-6 text-white/70" aria-label="Weekly access details">
-          <p class="flex-1 basis-64">Access starts when your mobile-money payment is confirmed and ends exactly 7 days later. New weekly uploads appear in your account while access is active.</p>
-          <a href="#results" class="font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">See recent results</a>
-        </aside>
-
         <section id="one-off-slips" tabindex="-1" class="mt-10" aria-labelledby="slip-catalogue-title">
         <h3 id="slip-catalogue-title" class="text-2xl font-extrabold tracking-tight">Today’s slips</h3>
         <p v-if="errors.subscription" class="mt-4 text-sm text-red-200" role="alert">{{ errors.subscription }}</p>
