@@ -270,7 +270,6 @@ onBeforeUnmount(() => {
             <p class="mt-2 text-sm leading-6 text-white/70">All weekly uploads for 7 days. One-time payment with no automatic renewal.</p>
             <div v-if="weeklyPlan" class="mt-4 border-t border-white/10 pt-4 text-sm leading-6 text-white/70">
               <p>Access starts when your mobile-money payment is confirmed and ends exactly 7 days later. New weekly uploads appear in your account while access is active.</p>
-              <a href="#results" class="mt-2 inline-block font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">See recent results</a>
             </div>
             <div class="mt-auto pt-5">
               <p v-if="weeklyLoading" class="text-sm text-white/65" role="status">Checking weekly availability…</p>
@@ -300,6 +299,11 @@ onBeforeUnmount(() => {
               </a>
             </div>
           </article>
+        </div>
+        <div class="mt-3 flex justify-center">
+          <a href="#results" class="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-bold text-[var(--app-accent)] underline underline-offset-4" @click.prevent="scrollTo('results')">
+            See recent results <PhArrowRight :size="16" aria-hidden="true" />
+          </a>
         </div>
         <section id="one-off-slips" tabindex="-1" class="mt-10" aria-labelledby="slip-catalogue-title">
         <h3 id="slip-catalogue-title" class="text-2xl font-extrabold tracking-tight">Today’s slips</h3>

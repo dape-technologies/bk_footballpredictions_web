@@ -202,6 +202,8 @@ for (const [status, message] of [
     await expect(page.getByText(message, { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Get 7-day access' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Check them out below' })).toBeVisible()
+    await page.getByRole('link', { name: 'See recent results', exact: true }).click()
+    await expect(page.locator('#results')).toBeFocused()
   })
 }
 
