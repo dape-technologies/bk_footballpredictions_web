@@ -11,13 +11,18 @@ const sectionRedirect = (hash) => ({ path: '/', hash })
 const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to) {
-    if (to.hash) return { el: to.hash, top: 64, behavior: 'smooth' }
-    return { top: 0, behavior: 'smooth' }
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    if (to.hash) {
+      const target = document.getElementById(to.hash.slice(1))
+      if (target) return { el: target, top: parseFloat(getComputedStyle(target).scrollMarginTop) || 64, behavior }
+    }
+    return { top: 0, behavior }
   },
   routes: [
     { path: '/', component: HomeView },
     { path: '/predictions', redirect: () => sectionRedirect('#packages') },
     { path: '/packages', redirect: () => sectionRedirect('#packages') },
+    { path: '/weekly', redirect: () => sectionRedirect('#weekly-access') },
     { path: '/results', redirect: () => sectionRedirect('#results') },
     { path: '/about', redirect: () => sectionRedirect('#about') },
     { path: '/login', component: HomeView, meta: { guest: true, dialog: 'login' } },

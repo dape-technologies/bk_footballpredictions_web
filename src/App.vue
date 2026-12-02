@@ -29,7 +29,7 @@ const paidPurchases = computed(() => purchases.value.filter((purchase) => purcha
 
 const navigation = computed(() => [
   { id: 'top', label: 'Home', icon: PhHouse },
-  { id: 'packages', label: 'VIP access', icon: PhCrown },
+  { id: 'packages', label: 'Plans', icon: PhCrown },
   { id: 'results', label: 'Recent wins', icon: PhChartLineUp },
 ])
 
@@ -73,7 +73,8 @@ function scrollToSection(id) {
     router.push({ path: '/', hash: id === 'top' ? '' : `#${id}` })
     return
   }
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  document.getElementById(id)?.scrollIntoView({ behavior, block: 'start' })
 }
 
 function captureInstall(event) {
@@ -104,7 +105,7 @@ watch(
   [() => auth.ready, () => auth.user?.id, () => auth.user?.recovery_configured, () => auth.isOwner, () => auth.isDeveloper],
   ([ready]) => {
     if (ready && auth.user && !auth.isOwner && !auth.isDeveloper && auth.user.recovery_configured === false) {
-      openDialog('recovery-setup', { required: true })
+      openDialog('recovery-setup', { required: true, returnToWeekly: dialogData.value.returnToWeekly })
     }
   },
   { immediate: true },
@@ -181,7 +182,7 @@ onBeforeUnmount(() => {
                     <span><strong class="block text-sm">{{ purchase.package.name }}</strong><small class="mt-1 block text-[11px] text-white/40">Paid {{ new Date(purchase.paid_at).toLocaleDateString('en-UG') }}</small></span><span class="size-2 rounded-full bg-[var(--app-accent)]"></span>
                   </button>
                 </div>
-                <button v-else type="button" class="mt-3 w-full rounded-xl border border-dashed border-white/15 p-3 text-left text-sm text-white/45 hover:border-white/25 hover:text-white/70" @click="profileOpen=false; scrollToSection('packages')">No purchases yet. View VIP access.</button>
+                <button v-else type="button" class="mt-3 w-full rounded-xl border border-dashed border-white/15 p-3 text-left text-sm text-white/45 hover:border-white/25 hover:text-white/70" @click="profileOpen=false; scrollToSection('packages')">No purchases yet. View plans.</button>
               </div>
               <button type="button" class="flex w-full items-center gap-2 border-t border-white/10 px-4 py-3.5 text-sm font-bold text-white/55 hover:bg-white/5 hover:text-white" role="menuitem" @click="signOut"><PhSignOut :size="18" /> Sign out</button>
             </section>
@@ -220,7 +221,7 @@ onBeforeUnmount(() => {
     <footer v-if="showPublicShell" id="about" class="border-t border-[var(--app-line)] bg-[#080d0a]">
       <div class="mx-auto flex max-w-7xl flex-col justify-between gap-6 px-4 py-8 text-sm text-[var(--app-muted)] sm:px-6 md:flex-row md:items-center lg:px-8">
         <div><BrandMark compact /><p class="mt-3">Independent football analysis for adults 18+. Play responsibly.</p></div>
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-3"><a href="https://whatsapp.com/channel/0029VbCaG0RAYlUKBhmbmV0O" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 font-semibold text-[var(--app-text)] hover:text-[#63e88b]"><PhWhatsappLogo :size="19" weight="fill" /> WhatsApp channel</a><button type="button" @click="scrollToSection('packages')">VIP access</button><button type="button" @click="scrollToSection('results')">Recent wins</button><span>© {{ new Date().getFullYear() }} BK</span><span class="w-full border-t border-white/8 pt-3 text-xs text-white/35 md:w-auto md:border-0 md:pt-0">Powered by <strong class="font-bold text-white/65">Dape Technologies</strong></span></div>
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-3"><a href="https://whatsapp.com/channel/0029VbCaG0RAYlUKBhmbmV0O" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 font-semibold text-[var(--app-text)] hover:text-[#63e88b]"><PhWhatsappLogo :size="19" weight="fill" /> WhatsApp channel</a><button type="button" @click="scrollToSection('packages')">Plans</button><button type="button" @click="scrollToSection('results')">Recent wins</button><span>© {{ new Date().getFullYear() }} BK</span><span class="w-full border-t border-white/8 pt-3 text-xs text-white/35 md:w-auto md:border-0 md:pt-0">Powered by <strong class="font-bold text-white/65">Dape Technologies</strong></span></div>
       </div>
     </footer>
 

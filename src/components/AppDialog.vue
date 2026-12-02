@@ -11,6 +11,7 @@ const props = defineProps({
   purchase: { type: Object, default: null },
   checkoutType: { type: String, default: 'package' },
   required: { type: Boolean, default: false },
+  returnToWeekly: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'switch'])
 const auth = useAuthStore()
@@ -201,6 +202,7 @@ async function checkConflictingPayment() {
 
 async function submit() {
   error.value = ''
+  const returnToWeekly = props.returnToWeekly
   if (registering.value && form.password !== form.password_confirm) {
     error.value = 'The passwords do not match.'
     return
@@ -223,7 +225,9 @@ async function submit() {
       emit('close')
       router.push('/developer/dashboard')
     } else if (result.recovery_configured === false) {
-      emit('switch', 'recovery-setup', { required: true })
+      emit('switch', 'recovery-setup', { required: true, returnToWeekly })
+    } else if (returnToWeekly) {
+      goToWeeklyPlan()
     } else {
       emit('close')
       await router.push('/')
@@ -246,7 +250,8 @@ async function saveRecoveryProfile() {
       }),
     })
     auth.user = result
-    emit('close')
+    if (props.returnToWeekly) goToWeeklyPlan()
+    else emit('close')
   } catch (caught) { error.value = caught.message }
   finally { loading.value = false }
 }
@@ -295,7 +300,7 @@ async function signOut() {
 
 function goToWeeklyPlan() {
   emit('close')
-  router.push('/packages')
+  router.push('/weekly')
 }
 
 async function openWeeklyBetslip(item) {
@@ -446,7 +451,7 @@ onBeforeUnmount(() => {
           <div v-else class="mt-7 rounded-2xl border border-[var(--app-accent)]/35 bg-[var(--app-accent)]/10 p-5">
             <PhCheckCircle :size="34" class="text-[var(--app-accent)]" weight="fill" />
             <p class="mt-3 text-sm leading-6 text-white/65">{{ recoveryMessage }}</p>
-            <button type="button" class="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl bg-[var(--app-accent)] px-5 font-extrabold text-[var(--app-accent-ink)]" @click="emit('switch', 'login')">Return to sign in</button>
+            <button type="button" class="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl bg-[var(--app-accent)] px-5 font-extrabold text-[var(--app-accent-ink)]" @click="emit('switch', 'login', { returnToWeekly })">Return to sign in</button>
           </div>
         </template>
 
@@ -506,8 +511,8 @@ onBeforeUnmount(() => {
             <p v-if="error" class="rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200">{{ error }}</p>
             <button class="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-5 font-extrabold text-[var(--app-accent-ink)] hover:bg-[var(--app-accent-hover)] active:scale-[.98] disabled:opacity-50" :disabled="loading">{{ loading ? 'Please wait...' : registering ? 'Create account' : 'Continue securely' }} <PhArrowRight :size="18" /></button>
           </form>
-          <p class="mt-6 text-sm text-white/45">{{ registering ? 'Already registered?' : 'New to BK?' }} <button type="button" class="font-bold text-white underline decoration-[var(--app-accent)] underline-offset-4" @click="emit('switch', registering ? 'login' : 'register')">{{ registering ? 'Sign in' : 'Create account' }}</button></p>
-          <button v-if="!registering" type="button" class="mt-3 text-sm font-bold text-[var(--app-accent)] underline underline-offset-4" @click="emit('switch', 'forgot-password')">Forgot your password?</button>
+          <p class="mt-6 text-sm text-white/45">{{ registering ? 'Already registered?' : 'New to BK?' }} <button type="button" class="font-bold text-white underline decoration-[var(--app-accent)] underline-offset-4" @click="emit('switch', registering ? 'login' : 'register', { returnToWeekly })">{{ registering ? 'Sign in' : 'Create account' }}</button></p>
+          <button v-if="!registering" type="button" class="mt-3 text-sm font-bold text-[var(--app-accent)] underline underline-offset-4" @click="emit('switch', 'forgot-password', { returnToWeekly })">Forgot your password?</button>
         </template>
       </section>
     </div>

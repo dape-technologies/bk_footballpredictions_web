@@ -91,8 +91,7 @@ test('weekly checkout unlocks the subscriber feed', async ({ page }) => {
   })
 
   await page.goto('/packages')
-  await page.getByRole('tab', { name: 'Weekly Plan' }).click()
-  await page.getByRole('button', { name: 'Join Weekly Plan' }).click()
+  await page.getByRole('button', { name: 'Get 7-day access' }).click()
   await expect(page.getByRole('heading', { name: 'Pay UGX 12,360' })).toBeVisible()
   await page.getByRole('button', { name: 'Pay with mobile money' }).click()
   await expect(page.getByText('Approve the prompt on your phone')).toBeVisible()
@@ -104,3 +103,71 @@ test('weekly checkout unlocks the subscriber feed', async ({ page }) => {
   await expect(page.getByText('BK-WEEK-91')).toBeVisible()
   await expect(page.getByText('Renewal opens after expiry.')).toBeVisible()
 })
+
+test('mobile Weekly link shows both offers and returns a guest to Weekly after sign-in', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const events = []
+  let orders = 0
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/auth/me/')) return route.fulfill({ status: 401, json: {} })
+    if (path.endsWith('/auth/csrf/')) return route.fulfill({ json: {}, headers: { 'Set-Cookie': 'csrftoken=test; Path=/' } })
+    if (path.endsWith('/auth/login/')) return route.fulfill({ json: member })
+    if (path.endsWith('/weekly-plan/')) return route.fulfill({ json: plan })
+    if (path.endsWith('/telemetry/')) {
+      events.push(request.postDataJSON().kind)
+      return route.fulfill({ status: 204 })
+    }
+    if (path.endsWith('/me/subscriptions/') && request.method() === 'POST') {
+      orders++
+      return route.fulfill({ status: 409, json: { detail: 'Your Weekly Plan is still active. You can renew after it expires.' } })
+    }
+    if (path.endsWith('/me/subscriptions/')) return route.fulfill({ json: [paidOrder] })
+    return route.fulfill({ json: [] })
+  })
+
+  await page.goto('/weekly')
+  await expect(page).toHaveURL(/\/#weekly-access$/)
+  const weekly = page.getByRole('article', { name: 'Weekly Access' })
+  const oneOff = page.getByRole('article', { name: 'One-off Slips' })
+  await expect(weekly.getByText('UGX 12,000 for 7 days')).toBeInViewport()
+  await expect(weekly).not.toContainText(/12,360|mobile-money fee/)
+  await expect(weekly.getByText(/no automatic renewal/)).toBeVisible()
+  await expect(oneOff.getByRole('heading')).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect.poll(() => events.filter((kind) => kind === 'weekly_offer_view').length).toBe(1)
+
+  await weekly.getByRole('button', { name: 'Get 7-day access' }).click()
+  const login = page.getByRole('dialog')
+  await expect(login.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  expect(orders).toBe(0)
+  await login.getByLabel('Phone number').fill(member.phone)
+  await login.getByLabel('Password', { exact: true }).fill('test-pass')
+  await login.getByRole('button', { name: 'Continue securely' }).click()
+  await expect(login).toHaveCount(0)
+  await expect(weekly.getByRole('button', { name: 'Get 7-day access' })).toBeInViewport()
+  await expect.poll(() => events.filter((kind) => kind === 'weekly_offer_cta').length).toBe(1)
+  await weekly.getByRole('button', { name: 'Get 7-day access' }).click()
+  await expect(page.getByText('Weekly Plan active')).toBeVisible()
+  expect(orders).toBe(1)
+})
+
+for (const [status, message] of [
+  [404, 'Weekly access is currently closed.'],
+  [503, 'Weekly access could not be loaded. Try again shortly.'],
+]) {
+  test(`Weekly availability handles ${status} independently of the slip catalogue`, async ({ page }) => {
+    await page.route('**/api/v1/**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/weekly-plan/')) return route.fulfill({ status, json: {} })
+      if (path.endsWith('/auth/me/')) return route.fulfill({ status: 401, json: {} })
+      return route.fulfill({ json: [] })
+    })
+    await page.goto('/packages')
+    await expect(page.getByText(message, { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Get 7-day access' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'View today’s slips' })).toBeVisible()
+  })
+}
