@@ -291,7 +291,8 @@ onBeforeUnmount(() => {
                 </span>
               </p>
               <a href="#one-off-slips" class="offer-action" @click.prevent="scrollTo('one-off-slips')">
-                Check them out below <PhHandPointing :size="20" weight="bold" class="shrink-0 rotate-180" aria-hidden="true" />
+                Check them out below
+                <span class="slips-down-icon" aria-hidden="true"><PhHandPointing :size="20" weight="bold" /></span>
               </a>
             </div>
           </article>
@@ -368,6 +369,12 @@ onBeforeUnmount(() => {
 
 .offer-action {
   @apply mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-4 text-center font-extrabold text-[var(--app-accent-ink)] hover:bg-[var(--app-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] disabled:cursor-wait disabled:opacity-65;
+}
+
+.slips-down-icon {
+  display: inline-flex;
+  flex: none;
+  transform: rotate(180deg);
 }
 
 #packages, #weekly-access, #one-off-slips, #results {
