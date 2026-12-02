@@ -40,6 +40,9 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
+  if (to.path === '/' && to.query.offer === 'weekly' && to.hash !== '#weekly-access') {
+    return { ...sectionRedirect('#weekly-access'), query: to.query, replace: true }
+  }
   const auth = useAuthStore()
   if (to.meta.auth || to.meta.owner || to.meta.developer || to.meta.guest || to.meta.ownerGuest || to.meta.developerGuest) await auth.initialize()
   else auth.initialize()
