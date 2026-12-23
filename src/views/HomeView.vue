@@ -4,6 +4,7 @@ import { PhArrowRight, PhCalendar, PhCheckCircle, PhClock, PhHandPointing, PhLig
 import { api } from '../api/client'
 import { trackPackageView, trackWeeklyOffer } from '../telemetry'
 import HeroWordmark from '../components/HeroWordmark.vue'
+import CommunityLinks from '../components/CommunityLinks.vue'
 import { useAuthStore } from '../stores/auth'
 
 const freePick = ref(null)
@@ -239,6 +240,8 @@ onBeforeUnmount(() => {
             <button type="button" class="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-6 font-extrabold text-[var(--app-accent-ink)] transition hover:-translate-y-0.5 hover:bg-[var(--app-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] active:scale-[.98]" @click="scrollTo('packages')">View access options <PhArrowRight :size="18" /></button>
             <button type="button" :class="['free-pick-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--app-accent)]/65 bg-black/20 px-6 font-extrabold text-white transition hover:-translate-y-0.5 hover:bg-[var(--app-accent)]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--app-accent)] active:scale-[.98]', { live: freePickLive, 'free-pick-attention': freePickLive && !freePickSeen }]" @click="revealFreePick">Reveal the free pick <span v-if="freePickLive" class="free-pick-live-label">Live</span><PhLightning :size="18" /></button>
           </div>
+
+          <CommunityLinks />
 
           <div class="mt-9 grid w-full max-w-2xl grid-cols-3 border-y border-white/10 py-5 text-left sm:border-0 sm:py-0">
             <div class="flex flex-col items-center gap-2 px-2 text-center sm:flex-row sm:justify-center sm:gap-3 sm:text-left">
