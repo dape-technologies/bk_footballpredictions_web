@@ -90,8 +90,8 @@ const freeTipLive = computed(() => Boolean(freeTip.value && new Date(freeTip.val
 const isPayment = computed(() => props.mode === 'payment')
 const isSubscriptionCheckout = computed(() => props.checkoutType === 'subscription')
 const paymentPending = computed(() => ['submitted', 'pending'].includes(payment.value?.status))
-const paymentRetryable = computed(() => payment.value?.can_retry === true)
-const paymentUnresolved = computed(() => ['created', 'submitted', 'pending', 'needs_review', 'expired'].includes(payment.value?.status))
+const paymentRetryable = computed(() => payment.value?.can_retry === true && ['failed', 'cancelled', 'expired'].includes(payment.value.status))
+const paymentUnresolved = computed(() => Boolean(payment.value && payment.value.status !== 'paid' && !paymentRetryable.value))
 const checkoutDeadline = computed(() => Date.parse(payment.value?.checkout_expires_at))
 const checkoutExpired = computed(() => paymentUnresolved.value && clock.value >= checkoutDeadline.value)
 const waitingForPrompt = computed(() => paymentPending.value && clock.value < checkoutDeadline.value)
@@ -135,13 +135,16 @@ async function loadDialogData() {
   }
   if (isPayment.value) {
     if (!auth.isAuthenticated) return emit('switch', 'login')
-    form.phone = auth.user?.phone || ''
     payment.value = props.purchase?.latest_payment || null
+    form.phone = payment.value?.payer_msisdn || auth.user?.phone || ''
     if (props.purchase?.is_paid) {
       if (isSubscriptionCheckout.value) paidSubscription.value = props.purchase
       else paidPurchase.value = props.purchase
     }
-    else if (waitingForPrompt.value) schedulePaymentCheck(1500)
+    else if (paymentUnresolved.value) {
+      if (waitingForPrompt.value) schedulePaymentCheck(1500)
+      else refreshPayment()
+    }
   }
   if (isFreeTip.value) {
     loading.value = true
@@ -152,13 +155,21 @@ async function loadDialogData() {
   }
 }
 
-function schedulePaymentCheck(delay = 5000) {
+function schedulePaymentCheck(delay) {
   clearTimeout(pollTimer)
-  if (!disposed && waitingForPrompt.value) {
+  if (!disposed && isPayment.value && paymentUnresolved.value && !document.hidden) {
     pollTimer = setTimeout(() => {
       clock.value = Date.now()
-      if (waitingForPrompt.value) refreshPayment()
+      if (isPayment.value && paymentUnresolved.value && !document.hidden) refreshPayment()
     }, delay)
+  }
+}
+
+function onVisibilityChange() {
+  clearTimeout(pollTimer)
+  if (!document.hidden && isPayment.value && paymentUnresolved.value) {
+    clock.value = Date.now()
+    refreshPayment()
   }
 }
 
@@ -172,13 +183,14 @@ async function loadPaidPurchase() {
 }
 
 async function refreshPayment(id = payment.value?.id) {
-  if (!id || checkingPayment.value || disposed) return
+  if (!id || checkingPayment.value || disposed || !isPayment.value) return
   clearTimeout(pollTimer)
   checkingPayment.value = true
   error.value = ''
   try {
     const result = await api(`/v1/me/payments/${id}/refresh/`, { method: 'POST' })
-    if (disposed) return
+    if (disposed || !isPayment.value) return
+    if (result?.id !== id || typeof result.status !== 'string') throw new Error('Payment status could not be verified. Please try again.')
     payment.value = result
     paymentConflict.value = null
     if (result.status === 'paid') {
@@ -189,12 +201,12 @@ async function refreshPayment(id = payment.value?.id) {
     error.value = err.message
   } finally {
     checkingPayment.value = false
-    schedulePaymentCheck(error.value ? 8000 : 5000)
+    schedulePaymentCheck(waitingForPrompt.value ? (error.value ? 8000 : 5000) : 30_000)
   }
 }
 
 async function startPayment() {
-  if (loading.value || paymentUnresolved.value || paymentConflict.value || payment.value?.status === 'paid') return
+  if (loading.value || checkingPayment.value || paymentUnresolved.value || paymentConflict.value || payment.value?.status === 'paid') return
   error.value = ''
   paymentConflict.value = null
   checkingConflict = false
@@ -344,9 +356,12 @@ async function openWeeklyBetslip(item) {
   } catch (caught) { opened?.close(); error.value = caught.message }
 }
 
-watch(() => props.mode, () => { loadDialogData() })
-watch(waitingForPrompt, (waiting) => {
-  if (!waiting) clearTimeout(pollTimer)
+watch(() => props.mode, () => {
+  clearTimeout(pollTimer)
+  loadDialogData()
+})
+watch(waitingForPrompt, (waiting, wasWaiting) => {
+  if (wasWaiting && !waiting && isPayment.value && paymentUnresolved.value && !document.hidden) refreshPayment()
 })
 
 onMounted(() => {
@@ -358,6 +373,7 @@ onMounted(() => {
   }, 30_000)
   document.body.style.overflow = 'hidden'
   window.addEventListener('keydown', onKeydown)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   loadDialogData()
 })
 
@@ -368,6 +384,7 @@ onBeforeUnmount(() => {
   clearTimeout(pollTimer)
   document.body.style.overflow = ''
   window.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 
@@ -424,13 +441,12 @@ onBeforeUnmount(() => {
           <div v-else-if="paymentUnresolved || payment?.status === 'paid'" class="mt-7 rounded-2xl border border-white/10 bg-[#0a0f0c] p-5 text-center" aria-live="polite">
             <span class="mx-auto grid size-12 place-items-center rounded-full border border-[var(--app-accent)]/40 text-[var(--app-accent)]"><PhClock :size="25" /></span>
             <h3 v-if="waitingForPrompt" class="mt-4 text-xl font-black">Approve the prompt on your phone</h3>
-            <h3 v-else-if="checkoutExpired" class="mt-4 text-xl font-black">Checkout timed out</h3>
             <h3 v-else class="mt-4 text-xl font-black">{{ payment.status === 'paid' ? 'Payment confirmed' : 'Payment still being checked' }}</h3>
             <p v-if="waitingForPrompt" class="mt-2 text-sm leading-6 text-white/55">Enter your mobile-money PIN on {{ payment.payer_msisdn }}. This screen checks Relworx automatically.</p>
             <p v-if="waitingForPrompt" role="timer" aria-live="off" class="mt-4 inline-flex items-center gap-3 rounded-lg border border-white/10 px-3 py-2 text-sm text-white/75">
               <span>Time remaining</span><span class="font-black tabular-nums text-[var(--app-accent)]">{{ checkoutCountdown }}</span>
             </p>
-            <p v-else-if="paymentUnresolved" class="mt-2 text-sm leading-6 text-white/55">{{ checkoutExpired ? 'Automatic checks have stopped. ' : '' }}You can close checkout and check again in your account. Wait for the result before paying again.</p>
+            <p v-else-if="paymentUnresolved" class="mt-2 text-sm leading-6 text-white/55">{{ checkoutExpired ? 'The PIN entry window has ended. ' : '' }}We will keep checking your payment. You can try again when Relworx confirms the payment was not completed, or close checkout and check later in your account.</p>
             <p class="mt-4 text-xs text-white/35">Reference: {{ payment.reference }}</p>
             <div class="mt-5 flex flex-wrap justify-center gap-4 text-sm font-bold">
               <button type="button" class="text-[var(--app-accent)] underline underline-offset-4 disabled:opacity-50" :disabled="checkingPayment" @click="refreshPayment()">{{ checkingPayment ? 'Checking…' : 'Check payment' }}</button>
@@ -449,7 +465,7 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="paymentRetryable" class="rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-sm leading-6 text-amber-100">{{ payment.customer_message || 'The payment was not completed. You can try again.' }}</p>
             <p v-if="error && (!paymentConflict || checkingConflict)" class="rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200">{{ error }}</p>
-            <button class="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-5 font-extrabold text-[var(--app-accent-ink)] hover:bg-[var(--app-accent-hover)] active:scale-[.98] disabled:opacity-50" :disabled="loading || !!paymentConflict">{{ loading ? 'Sending prompt…' : paymentRetryable ? 'Try again' : 'Pay with mobile money' }} <PhArrowRight :size="18" /></button>
+            <button class="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-5 font-extrabold text-[var(--app-accent-ink)] hover:bg-[var(--app-accent-hover)] active:scale-[.98] disabled:opacity-50" :disabled="loading || checkingPayment || !!paymentConflict">{{ loading ? 'Sending prompt…' : paymentRetryable ? 'Try again' : 'Pay with mobile money' }} <PhArrowRight :size="18" /></button>
             <p class="text-center text-xs leading-5 text-white/35">Access unlocks only after Relworx confirms the exact amount, currency, and transaction reference.</p>
           </form>
           <p v-if="(paymentUnresolved || payment?.status === 'paid') && error" class="mt-4 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-sm text-amber-100">{{ error }}</p>

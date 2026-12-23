@@ -97,19 +97,20 @@ test('guest authentication resumes checkout and verified payment reveals the pac
   await expect(popup).toHaveURL('https://example.com/slips/daily-edge')
 })
 
-test('checkout counts down for two minutes, stops polling, and can retry after a confirmed decline', async ({ page }) => {
+test('timed-out checkout keeps checking and returns to the payment form after confirmed expiry', async ({ page }) => {
   const start = Date.UTC(2026, 10, 28, 12)
   await page.clock.install({ time: start })
   await page.clock.pauseAt(start + 1000)
   const oldPayment = {
     ...purchase().latest_payment,
     status: 'pending',
+    payer_msisdn: '+256700000002',
     checkout_expires_at: new Date(start + 121_000).toISOString(),
     can_retry: false,
   }
   let submissions = 0
   let checks = 0
-  let declined = false
+  let result = 'pending'
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -122,12 +123,14 @@ test('checkout counts down for two minutes, stops polling, and can retry after a
     )
     if (path === '/api/v1/me/payments/31/refresh/') {
       checks += 1
-      return json(declined ? { ...oldPayment, status: 'failed', can_retry: true } : oldPayment)
+      if (result === 'error') return json({ detail: 'Temporarily unavailable' }, 503)
+      return json({ ...oldPayment, status: result, can_retry: result === 'failed',
+        customer_message: result === 'failed' ? 'Transaction expired. You can try again.' : '' })
     }
     if (path === '/api/v1/me/purchases/21/payment-attempts/') {
       submissions += 1
       return json({ ...oldPayment, id: 32, status: 'submitted', reference: 'BKP-FRESH123456', can_retry: false,
-        checkout_expires_at: new Date(start + 256_000).toISOString() }, 202)
+        checkout_expires_at: new Date(start + 600_000).toISOString() }, 202)
     }
     return json([])
   })
@@ -142,19 +145,54 @@ test('checkout counts down for two minutes, stops polling, and can retry after a
   await expect(timer).toContainText('1:30')
   await expect.poll(() => checks).toBe(1)
   await page.clock.fastForward(90_000)
-  await expect(checkout.getByRole('heading', { name: 'Checkout timed out' })).toBeVisible()
+  const status = checkout.getByRole('heading', { name: 'Payment still being checked' })
+  const checkPayment = checkout.getByRole('button', { name: 'Check payment', exact: true })
+  await expect(status).toBeVisible()
   await expect(timer).toHaveCount(0)
+  await expect.poll(() => checks).toBeGreaterThan(1)
+  await expect(checkPayment).toBeEnabled()
+  const checksAtTimeout = checks
   await page.clock.fastForward(15_000)
-  expect(checks).toBe(1)
+  expect(checks).toBe(checksAtTimeout)
   await expect(checkout.getByText(oldPayment.reference, { exact: false })).toBeVisible()
   await expect(checkout.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+
+  result = 'error'
+  await page.clock.fastForward(15_000)
+  await expect(checkout.getByText('Temporarily unavailable')).toBeVisible()
+  await expect(checkPayment).toBeEnabled()
+  await expect(checkout.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+
+  result = 'needs_review'
+  await page.clock.fastForward(30_000)
+  await expect(checkout.getByText('Temporarily unavailable')).toHaveCount(0)
+  await expect(checkPayment).toBeEnabled()
+  await expect(checkout.getByText(oldPayment.reference, { exact: false })).toBeVisible()
+  await expect(checkout.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+
+  result = 'unknown'
+  const checksBeforeUnknown = checks
+  await page.clock.fastForward(30_000)
+  await expect.poll(() => checks).toBe(checksBeforeUnknown + 1)
+  await expect(checkPayment).toBeEnabled()
+  await expect(checkout.getByText(oldPayment.reference, { exact: false })).toBeVisible()
+  await expect(checkout.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+
   await checkout.getByRole('button', { name: 'Close', exact: true }).last().click()
+  const checksBeforeClose = checks
+  await page.clock.fastForward(60_000)
+  expect(checks).toBe(checksBeforeClose)
   await buy.click()
-  await expect(checkout.getByRole('heading', { name: 'Checkout timed out' })).toBeVisible()
-  declined = true
-  await checkout.getByRole('button', { name: 'Check payment' }).click()
+  await expect(status).toBeVisible()
+  await expect.poll(() => checks).toBe(checksBeforeClose + 1)
+  await expect(checkPayment).toBeEnabled()
+  result = 'failed'
+  await page.clock.fastForward(30_000)
+  await expect(checkout.getByText('Transaction expired. You can try again.')).toBeVisible()
+  await expect(checkout.getByLabel('Mobile-money number')).toHaveValue(oldPayment.payer_msisdn)
+  expect(submissions).toBe(0)
   await checkout.getByRole('button', { name: 'Try again' }).click()
   await expect(checkout.getByText('BKP-FRESH123456', { exact: false })).toBeVisible()
-  await expect(timer).toContainText('2:00')
+  await expect(timer).toBeVisible()
   expect(submissions).toBe(1)
 })

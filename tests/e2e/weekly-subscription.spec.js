@@ -135,6 +135,59 @@ test('weekly checkout unlocks the subscriber feed', async ({ page }) => {
   await expect(page.getByText('Renewal opens after expiry.')).toBeVisible()
 })
 
+test('reopening a timed-out weekly checkout detects late success automatically', async ({ page }) => {
+  const start = Date.UTC(2026, 10, 28, 12)
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(start + 1000)
+  const oldPayment = { ...payment(), checkout_expires_at: new Date(start - 60_000).toISOString(), can_retry: false }
+  let checks = 0
+  let submissions = 0
+  let paid = false
+
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const json = (body, status = 200) => route.fulfill({ status, json: body })
+    if (path === '/api/v1/auth/me/') return json(member)
+    if (path === '/api/v1/auth/csrf/') return route.fulfill({ json: {}, headers: { 'Set-Cookie': 'csrftoken=test; Path=/' } })
+    if (path === '/api/v1/weekly-plan/') return json(plan)
+    if (path === '/api/v1/me/subscriptions/') {
+      const order = { ...pendingOrder, latest_payment: oldPayment }
+      return json(request.method() === 'POST' ? order : [order])
+    }
+    if (path === '/api/v1/me/subscriptions/44/payment-attempts/') {
+      submissions += 1
+      return json(oldPayment, 202)
+    }
+    if (path === '/api/v1/me/payments/55/refresh/') {
+      checks += 1
+      return json(paid ? { ...oldPayment, status: 'paid' } : oldPayment)
+    }
+    if (path === '/api/v1/me/subscriptions/44/') return json(paidOrder)
+    return json([])
+  })
+
+  await page.goto('/packages')
+  const checkout = page.getByRole('dialog', { name: 'Mobile money checkout' })
+  await page.getByRole('button', { name: 'Get 7-day access' }).click()
+  await expect(checkout.getByRole('heading', { name: 'Payment still being checked' })).toBeVisible()
+  await expect.poll(() => checks).toBe(1)
+  await expect(checkout.getByRole('button', { name: 'Check payment', exact: true })).toBeEnabled()
+  await expect(checkout.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await checkout.getByRole('button', { name: 'Close', exact: true }).last().click()
+
+  await page.getByRole('button', { name: 'Get 7-day access' }).click()
+  await expect(checkout.getByRole('heading', { name: 'Payment still being checked' })).toBeVisible()
+  await expect.poll(() => checks).toBe(2)
+  await expect(checkout.getByRole('button', { name: 'Check payment', exact: true })).toBeEnabled()
+  paid = true
+  await page.clock.fastForward(30_000)
+  await expect(checkout.getByRole('heading', { name: 'Payment confirmed' })).toBeVisible()
+  await expect(checkout.getByText('Your Weekly Plan is active until', { exact: false })).toBeVisible()
+  expect(checks).toBe(3)
+  expect(submissions).toBe(0)
+})
+
 test('mobile Weekly link shows both offers and returns a guest to Weekly after sign-in', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
